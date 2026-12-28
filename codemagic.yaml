@@ -1,0 +1,45 @@
+
+workflows:
+  wayfare-ios:
+    name: Wayfare Unsigned IPA
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+
+    environment:
+      xcode: 26.0
+
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          brew install xcodegen
+
+      - name: Download native dependencies
+        script: |
+          bash scripts/fetch-deps.sh
+
+      - name: Generate Xcode project
+        script: |
+          xcodegen generate
+
+      - name: Build unsigned iOS archive
+        script: |
+          xcodebuild archive \
+            -project Wayfare.xcodeproj \
+            -scheme Wayfare \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/Wayfare.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package IPA
+        script: |
+          rm -rf Payload
+          mkdir Payload
+          cp -R build/Wayfare.xcarchive/Products/Applications/Wayfare.app Payload/
+          zip -qry wayfare.ipa Payload
+          ls -lh wayfare.ipa
+
+    artifacts:
+      - wayfare.ipa
+      - /tmp/xcodebuild_logs/*.log
