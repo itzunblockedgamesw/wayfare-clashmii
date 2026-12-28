@@ -23,6 +23,15 @@ struct RoutePlannerView: View {
                 }
 
                 stopsList
+                    .confirmationDialog("Where should the trip start?", isPresented: Bindable(model).askStart, titleVisibility: .visible) {
+                        Button(model.isSimulating ? "Use my real location (stops spoofing)" : "Use my location") {
+                            model.useRealStart()
+                        }
+                        if model.simulatedPosition != nil {
+                            Button("Use my spoofed location") { model.useSpoofedStart() }
+                        }
+                        Button("Place a pin", role: .cancel) {}
+                    }
 
                 Picker("Mode", selection: $planner.mode) {
                     ForEach(TravelMode.allCases) { mode in
