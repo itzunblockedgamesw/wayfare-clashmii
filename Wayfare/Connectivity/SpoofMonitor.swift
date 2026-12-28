@@ -7,10 +7,19 @@ import UIKit
 import WayfareCore
 import WidgetKit
 
+struct SpoofTrip {
+    var title: String
+    var arrival: Date?
+    var route: [Coordinate]
+}
+
 /// Alerts, Live Activity and widget data for the running simulation.
 @MainActor
 final class SpoofMonitor {
     static let shared = SpoofMonitor()
+
+    /// Set by the app; returns nil when no trip is running.
+    var trip: (@MainActor () -> SpoofTrip?)?
 
     private let presenter = NotificationPresenter()
     private var lostPending = false
@@ -22,6 +31,7 @@ final class SpoofMonitor {
     private var lastReload = Date.distantPast
     private var lastRefresh = Date.distantPast
     private var lastWorking: Bool?
+    private var lastTrip: String?
     private var target: CLLocation?
     private var drawn: CLLocation?
     private var address = ""
@@ -36,7 +46,6 @@ final class SpoofMonitor {
             Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
         }
         let here = CLLocation(latitude: latitude, longitude: longitude)
-        // A teleport: forget readings that belong to the old place.
         if target.map({ here.distance(from: $0) > 500 }) ?? true {
             lastJump = Date()
             mismatch = false
@@ -93,6 +102,7 @@ final class SpoofMonitor {
         lastDeadman = .distantPast
         lastRefresh = .distantPast
         lastWorking = nil
+        lastTrip = nil
         target = nil
         drawn = nil
         address = ""
@@ -102,29 +112,32 @@ final class SpoofMonitor {
     }
 
     private func publish(working: Bool) {
-        let changed = working != lastWorking
+        let info = trip?()
+        let tripChanged = info?.title != lastTrip
+        let changed = working != lastWorking || tripChanged
         lastWorking = working
+        lastTrip = info?.title
         guard let here = target else { return }
         let moved = drawn.map { here.distance(from: $0) } ?? .greatestFiniteMagnitude
         let waited = -lastRefresh.timeIntervalSinceNow > 20
 
-        if moved > 1000 || (waited && (moved > 50 || address.isEmpty)) {
+        if tripChanged || moved > 1000 || (waited && (moved > 50 || address.isEmpty)) {
             if moved > 1000 { address = "" }
             drawn = here
             lastRefresh = Date()
             push(reload: true)
-            Task { await refresh(here) }
+            Task { await refresh(here, route: info?.route ?? []) }
         } else if changed || -lastPush.timeIntervalSinceNow > 30 {
             push(reload: changed)
         }
     }
 
-    private func refresh(_ here: CLLocation) async {
+    private func refresh(_ here: CLLocation, route: [Coordinate]) async {
         let c = here.coordinate
         let found = await Geocoding.describe(Coordinate(latitude: c.latitude, longitude: c.longitude))
         guard drawn === here else { return }
         if let text = found.address { address = text }
-        await Self.drawMaps(latitude: c.latitude, longitude: c.longitude)
+        await Self.drawMaps(latitude: c.latitude, longitude: c.longitude, route: route)
         guard drawn === here else { return }
         push(reload: true)
     }
@@ -132,13 +145,16 @@ final class SpoofMonitor {
     private func push(reload: Bool) {
         guard let working = lastWorking else { return }
         lastPush = Date()
+        let info = trip?()
         let place = address.isEmpty ? "Finding address…" : address
-        SpoofStore.save(SpoofSnapshot(simulating: true, working: working, place: place, updated: Date()))
-        if reload || -lastReload.timeIntervalSinceNow > 300 {
+        SpoofStore.save(SpoofSnapshot(simulating: true, working: working, place: place, updated: Date(),
+                                      trip: info?.title, arrival: info?.arrival))
+        if reload || -lastReload.timeIntervalSinceNow > 120 {
             lastReload = Date()
             WidgetCenter.shared.reloadAllTimelines()
         }
-        let state = SpoofAttributes.ContentState(working: working, place: place, updated: Date())
+        let state = SpoofAttributes.ContentState(working: working, place: place, updated: Date(),
+                                                 trip: info?.title, arrival: info?.arrival)
         Task { await Self.updateActivity(state) }
     }
 
@@ -171,16 +187,29 @@ final class SpoofMonitor {
         }
     }
 
-    private nonisolated static func drawMaps(latitude: Double, longitude: Double) async {
+    private nonisolated static func drawMaps(latitude: Double, longitude: Double, route: [Coordinate]) async {
         guard let folder = SpoofStore.folder else { return }
         let center = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
-        for (name, size) in [("map.jpg", CGSize(width: 360, height: 360)), ("activity.jpg", CGSize(width: 340, height: 90))] {
+        let span: Double = route.isEmpty ? 600 : 1500
+        for (name, size) in [("map.jpg", CGSize(width: 360, height: 360)), ("activity.jpg", CGSize(width: 340, height: 80))] {
             let options = MKMapSnapshotter.Options()
-            options.region = MKCoordinateRegion(center: center, latitudinalMeters: 600, longitudinalMeters: 600)
+            options.region = MKCoordinateRegion(center: center, latitudinalMeters: span, longitudinalMeters: span)
             options.size = size
             guard let result = try? await MKMapSnapshotter(options: options).start() else { continue }
             let image = UIGraphicsImageRenderer(size: size).image { _ in
                 result.image.draw(at: .zero)
+                if route.count > 1 {
+                    let line = UIBezierPath()
+                    for (index, stop) in route.enumerated() {
+                        let point = result.point(for: CLLocationCoordinate2D(latitude: stop.latitude, longitude: stop.longitude))
+                        if index == 0 { line.move(to: point) } else { line.addLine(to: point) }
+                    }
+                    line.lineWidth = 6
+                    line.lineCapStyle = .round
+                    line.lineJoinStyle = .round
+                    UIColor.systemBlue.setStroke()
+                    line.stroke()
+                }
                 let p = result.point(for: center)
                 let dot = UIBezierPath(ovalIn: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16))
                 UIColor.systemBlue.setFill()
