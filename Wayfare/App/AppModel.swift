@@ -36,7 +36,7 @@ final class AppModel {
     var cameraPosition: MapCameraPosition = .automatic
     var simulatedPosition: Coordinate?
     var selectedPin: PinSelection?
-    var isPlanning = false
+    var askStart = false
     var activeSheet: ActiveSheet?
     var sheetDetent: PresentationDetent = .height(120)
     var pendingPairingData: Data?
