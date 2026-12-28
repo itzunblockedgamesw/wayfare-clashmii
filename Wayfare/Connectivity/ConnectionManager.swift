@@ -245,6 +245,7 @@ final class ConnectionManager {
         set(stage, .failed(message))
         lastError = message
         isReady = false
+        if isSimulating, !isDemo { SpoofMonitor.shared.failed() }
         Log.app.error("\(stage.rawValue): \(message)")
     }
 
@@ -294,6 +295,7 @@ final class ConnectionManager {
             startKeepAlive()
         }
         guard isReady else {
+            if !isDemo { SpoofMonitor.shared.failed() }
             scheduleReconnect()
             return
         }
@@ -309,10 +311,12 @@ final class ConnectionManager {
             do {
                 try await backend.setLocation(c)
                 lastSend = Date()
+                if !isDemo, isSimulating { SpoofMonitor.shared.sent(latitude: c.latitude, longitude: c.longitude) }
             } catch {
                 Log.location.error("set failed: \(error.localizedDescription)")
                 isReady = false
                 set(.location, .failed("Lost the location service: \(error.localizedDescription)"))
+                if !isDemo { SpoofMonitor.shared.failed() }
                 scheduleReconnect()
                 return
             }
@@ -330,6 +334,7 @@ final class ConnectionManager {
         reconnectTask?.cancel()
         reconnectTask = nil
         keeper.stop()
+        if !isDemo { SpoofMonitor.shared.stopped() }
         do {
             try await backend.clearLocation()
             Log.location.info("Simulation cleared")

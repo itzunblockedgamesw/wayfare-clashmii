@@ -117,6 +117,11 @@ struct MainMapView: View {
                 .tint(.red)
         }
 
+        // Your real position, only while nothing is simulated.
+        if model.simulatedPosition == nil, !model.isDemo {
+            UserAnnotation()
+        }
+
         if let pos = model.simulatedPosition {
             Annotation("Simulated location", coordinate: pos.cl, anchor: .center) {
                 SimulatedPositionView(heading: model.runner.isRunning ? model.runner.state?.heading : nil)

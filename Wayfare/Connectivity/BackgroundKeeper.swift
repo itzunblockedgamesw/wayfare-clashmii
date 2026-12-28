@@ -102,6 +102,13 @@ final class BackgroundKeeper: NSObject, CLLocationManagerDelegate {
         }
     }
 
-    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {}
+    nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let latest = locations.last else { return }
+        let c = latest.coordinate
+        let accuracy = latest.horizontalAccuracy
+        Task { @MainActor in
+            if self.isActive { SpoofMonitor.shared.reported(latitude: c.latitude, longitude: c.longitude, accuracy: accuracy) }
+        }
+    }
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
 }

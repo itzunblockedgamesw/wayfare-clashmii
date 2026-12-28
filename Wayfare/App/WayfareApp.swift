@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftData
 import SwiftUI
 
@@ -41,6 +42,9 @@ struct RootView: View {
         MainMapView()
             .task {
                 model.modelContext = context
+                if !model.isDemo, model.connection.keeper.authorization == .notDetermined {
+                    model.connection.keeper.requestAuthorization()
+                }
                 await model.connection.bootstrap()
                 if model.isDemo {
                     model.settings.hasCompletedOnboarding = true

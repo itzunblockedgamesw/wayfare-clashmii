@@ -22,7 +22,9 @@ targets:
       - path: Wayfare
         excludes:
           - "Resources/Info.plist"
+      - path: Shared
     dependencies:
+      - target: WayfareWidget
       - package: WayfareCore
         product: WayfareCore
     info:
@@ -33,6 +35,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        NSSupportsLiveActivities: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -59,6 +62,10 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [com.apple.mobiledevice.pairing, com.apple.property-list]
+    entitlements:
+      path: Wayfare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.dev.nethrice.wayfare]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.nethrice.wayfare
@@ -72,6 +79,25 @@ targets:
         SWIFT_INCLUDE_PATHS: "$(inherited) $(SRCROOT)/Frameworks/idevice $(SRCROOT)/Frameworks/EMProxy"
         "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": "$(inherited) $(SRCROOT)/Frameworks/idevice $(SRCROOT)/Frameworks/EMProxy"
         "OTHER_LDFLAGS[sdk=iphoneos*]": "$(inherited) -lidevice_ffi -lem_proxy -framework Security -framework SystemConfiguration -framework CoreFoundation"
+  WayfareWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget, Shared]
+    info:
+      path: WidgetInfo.plist
+      properties:
+        CFBundleDisplayName: wayfare
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.dev.nethrice.wayfare]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.nethrice.wayfare.widget
   WayfareTests:
     type: bundle.unit-test
     platform: iOS

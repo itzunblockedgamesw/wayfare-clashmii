@@ -155,6 +155,25 @@ final class AppModel {
         isPlanning = true
         sheetDetent = .medium
         if planner.canRoute { Task { await planner.calculate() } }
+        if planner.start == nil, !isDemo { useMyLocationAsStart() }
+    }
+
+    /// Fills the trip start with where the iPhone is. Only used when nothing is being simulated.
+    private func useMyLocationAsStart() {
+        Task {
+            guard let here = (try? await firstLocation()) ?? nil, isPlanning, planner.start == nil, simulatedPosition == nil else { return }
+            planner.start = RouteStop(name: "My location", coordinate: Coordinate(here.coordinate))
+            planner.invalidate()
+            if planner.canRoute { await planner.calculate() }
+        }
+    }
+
+    private func firstLocation() async throws -> CLLocation? {
+        for try await update in CLLocationUpdate.liveUpdates() {
+            if let location = update.location { return location }
+            if update.authorizationDenied { break }
+        }
+        return nil
     }
 
     /// A long-press while planning fills the start, then the destination, then adds waypoints.
