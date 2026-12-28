@@ -4,21 +4,27 @@ import Foundation
 @preconcurrency import MapKit
 import UIKit
 @preconcurrency import UserNotifications
+import WayfareCore
 import WidgetKit
 
-/// Alerts, Live Activity and widget data for the running simulation. Adds no in-app UI.
+/// Alerts, Live Activity and widget data for the running simulation.
 @MainActor
 final class SpoofMonitor {
     static let shared = SpoofMonitor()
 
     private let presenter = NotificationPresenter()
     private var lostPending = false
-    private var lastDeadman = Date.distantPast
-    private var lastPublish = Date.distantPast
-    private var lastWorking: Bool?
+    private var mismatch = false
     private var mismatchSince: Date?
-    private var latitude = 0.0
-    private var longitude = 0.0
+    private var lastJump = Date.distantPast
+    private var lastDeadman = Date.distantPast
+    private var lastPush = Date.distantPast
+    private var lastReload = Date.distantPast
+    private var lastRefresh = Date.distantPast
+    private var lastWorking: Bool?
+    private var target: CLLocation?
+    private var drawn: CLLocation?
+    private var address = ""
 
     private init() {
         UNUserNotificationCenter.current().delegate = presenter
@@ -29,21 +35,26 @@ final class SpoofMonitor {
         if lastWorking == nil {
             Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
         }
-        self.latitude = latitude
-        self.longitude = longitude
-        if mismatchSince == nil {
+        let here = CLLocation(latitude: latitude, longitude: longitude)
+        // A teleport: forget readings that belong to the old place.
+        if target.map({ here.distance(from: $0) > 500 }) ?? true {
+            lastJump = Date()
+            mismatch = false
+            mismatchSince = nil
+        }
+        target = here
+        if !mismatch {
             cancel("lost")
             lostPending = false
         }
-        // Fires if iOS suspends or ends the app, because nothing pushes it back.
         if -lastDeadman.timeIntervalSinceNow > 10 {
             lastDeadman = Date()
             notify("stalled", "Spoofing has stopped updating. Open wayfare.", after: 60)
         }
-        publish(working: mismatchSince == nil)
+        publish(working: !mismatch)
     }
 
-    /// The connection or a send failed while simulating. A quick reconnect cancels the alert.
+    /// The connection or a send failed. A quick reconnect cancels the alert.
     func failed() {
         if !lostPending {
             lostPending = true
@@ -52,12 +63,12 @@ final class SpoofMonitor {
         publish(working: false)
     }
 
-    /// What iOS reports while simulating. Far from the sent point for 15 s means it isn't applied.
-    func reported(latitude lat: Double, longitude lon: Double, accuracy: Double) {
-        guard lastWorking != nil, accuracy >= 0 else { return }
-        let meters = CLLocation(latitude: lat, longitude: lon)
-            .distance(from: CLLocation(latitude: latitude, longitude: longitude))
+    /// Only two far-off readings at least 15 s apart count as a failure.
+    func reported(latitude: Double, longitude: Double, accuracy: Double) {
+        guard let target, accuracy >= 0, -lastJump.timeIntervalSinceNow > 10 else { return }
+        let meters = CLLocation(latitude: latitude, longitude: longitude).distance(from: target)
         guard meters > max(1000, accuracy * 3) else {
+            mismatch = false
             mismatchSince = nil
             return
         }
@@ -65,7 +76,8 @@ final class SpoofMonitor {
             mismatchSince = Date()
             return
         }
-        if -since.timeIntervalSinceNow > 15, !lostPending {
+        if -since.timeIntervalSinceNow >= 15, !mismatch {
+            mismatch = true
             lostPending = true
             notify("lost", "Spoofing isn’t working: iOS is reporting a different location.", after: nil)
             publish(working: false)
@@ -76,12 +88,58 @@ final class SpoofMonitor {
         cancel("lost")
         cancel("stalled")
         lostPending = false
-        lastDeadman = .distantPast
-        lastWorking = nil
+        mismatch = false
         mismatchSince = nil
+        lastDeadman = .distantPast
+        lastRefresh = .distantPast
+        lastWorking = nil
+        target = nil
+        drawn = nil
+        address = ""
         SpoofStore.save(SpoofSnapshot(simulating: false, working: false, place: "", updated: Date()))
         WidgetCenter.shared.reloadAllTimelines()
         Task { await Self.endActivities() }
+    }
+
+    private func publish(working: Bool) {
+        let changed = working != lastWorking
+        lastWorking = working
+        guard let here = target else { return }
+        let moved = drawn.map { here.distance(from: $0) } ?? .greatestFiniteMagnitude
+        let waited = -lastRefresh.timeIntervalSinceNow > 20
+
+        if moved > 1000 || (waited && (moved > 50 || address.isEmpty)) {
+            if moved > 1000 { address = "" }
+            drawn = here
+            lastRefresh = Date()
+            push(reload: true)
+            Task { await refresh(here) }
+        } else if changed || -lastPush.timeIntervalSinceNow > 30 {
+            push(reload: changed)
+        }
+    }
+
+    private func refresh(_ here: CLLocation) async {
+        let c = here.coordinate
+        let found = await Geocoding.describe(Coordinate(latitude: c.latitude, longitude: c.longitude))
+        guard drawn === here else { return }
+        if let text = found.address { address = text }
+        await Self.drawMaps(latitude: c.latitude, longitude: c.longitude)
+        guard drawn === here else { return }
+        push(reload: true)
+    }
+
+    private func push(reload: Bool) {
+        guard let working = lastWorking else { return }
+        lastPush = Date()
+        let place = address.isEmpty ? "Finding address…" : address
+        SpoofStore.save(SpoofSnapshot(simulating: true, working: working, place: place, updated: Date()))
+        if reload || -lastReload.timeIntervalSinceNow > 300 {
+            lastReload = Date()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        let state = SpoofAttributes.ContentState(working: working, place: place, updated: Date())
+        Task { await Self.updateActivity(state) }
     }
 
     private func notify(_ id: String, _ body: String, after: TimeInterval?) {
@@ -98,26 +156,11 @@ final class SpoofMonitor {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
     }
 
-    private func publish(working: Bool) {
-        let changed = working != lastWorking
-        lastWorking = working
-        guard changed || -lastPublish.timeIntervalSinceNow > 30 else { return }
-        lastPublish = Date()
-        let place = String(format: "%.4f, %.4f", latitude, longitude)
-        let state = SpoofAttributes.ContentState(working: working, place: place, updated: Date())
-        SpoofStore.save(SpoofSnapshot(simulating: true, working: working, place: place, updated: Date()))
-        WidgetCenter.shared.reloadAllTimelines()
-        Task { await Self.updateActivity(state) }
-        let (lat, lon) = (latitude, longitude)
-        Task { await Self.drawMap(latitude: lat, longitude: lon) }
-    }
-
     private nonisolated static func updateActivity(_ state: SpoofAttributes.ContentState) async {
         let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(120))
         if let activity = Activity<SpoofAttributes>.activities.first(where: { $0.activityState == .active || $0.activityState == .stale }) {
             await activity.update(content)
         } else {
-            // iOS only allows starting one while the app is on screen.
             _ = try? Activity.request(attributes: SpoofAttributes(), content: content)
         }
     }
@@ -128,21 +171,27 @@ final class SpoofMonitor {
         }
     }
 
-    private nonisolated static func drawMap(latitude: Double, longitude: Double) async {
-        guard let url = SpoofStore.mapURL else { return }
+    private nonisolated static func drawMaps(latitude: Double, longitude: Double) async {
+        guard let folder = SpoofStore.folder else { return }
         let center = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
-        let options = MKMapSnapshotter.Options()
-        options.region = MKCoordinateRegion(center: center, latitudinalMeters: 900, longitudinalMeters: 900)
-        options.size = CGSize(width: 360, height: 360)
-        guard let result = try? await MKMapSnapshotter(options: options).start() else { return }
-        let image = UIGraphicsImageRenderer(size: options.size).image { _ in
-            result.image.draw(at: .zero)
-            let p = result.point(for: center)
-            UIColor.systemBlue.setFill()
-            UIBezierPath(ovalIn: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16)).fill()
+        for (name, size) in [("map.jpg", CGSize(width: 360, height: 360)), ("activity.jpg", CGSize(width: 340, height: 90))] {
+            let options = MKMapSnapshotter.Options()
+            options.region = MKCoordinateRegion(center: center, latitudinalMeters: 600, longitudinalMeters: 600)
+            options.size = size
+            guard let result = try? await MKMapSnapshotter(options: options).start() else { continue }
+            let image = UIGraphicsImageRenderer(size: size).image { _ in
+                result.image.draw(at: .zero)
+                let p = result.point(for: center)
+                let dot = UIBezierPath(ovalIn: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16))
+                UIColor.systemBlue.setFill()
+                dot.fill()
+                UIColor.white.setStroke()
+                dot.lineWidth = 3
+                dot.stroke()
+            }
+            try? image.jpegData(compressionQuality: 0.8)?.write(
+                to: folder.appendingPathComponent(name), options: [.atomic, .noFileProtection])
         }
-        try? image.jpegData(compressionQuality: 0.8)?.write(to: url, options: [.atomic, .noFileProtection])
-        WidgetCenter.shared.reloadAllTimelines()
     }
 }
 
