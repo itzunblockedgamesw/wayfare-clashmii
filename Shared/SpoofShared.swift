@@ -6,6 +6,8 @@ struct SpoofAttributes: ActivityAttributes {
         var working: Bool
         var place: String
         var updated: Date
+        var trip: String?
+        var arrival: Date?
     }
 }
 
@@ -14,6 +16,8 @@ struct SpoofSnapshot: Codable {
     var working: Bool
     var place: String
     var updated: Date
+    var trip: String?
+    var arrival: Date?
 }
 
 enum SpoofStore {
@@ -35,7 +39,6 @@ enum SpoofStore {
     }
 
     static var folder: URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupID) }
-    static var mapURL: URL? { folder?.appendingPathComponent("map.jpg") }
 
     static func save(_ snapshot: SpoofSnapshot) {
         guard folder != nil, let data = try? JSONEncoder().encode(snapshot) else { return }
