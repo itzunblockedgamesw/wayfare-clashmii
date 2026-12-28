@@ -36,7 +36,7 @@ jobs:
           key: frameworks-${{ hashFiles('scripts/fetch-deps.sh') }}
 
       - name: Fetch native dependencies
-        run: ./scripts/fetch-deps.sh
+        run: bash scripts/fetch-deps.sh
 
       - name: Install XcodeGen
         run: brew install xcodegen
