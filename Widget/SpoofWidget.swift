@@ -45,10 +45,16 @@ struct StatusView: View {
     private var label: String {
         guard let s = entry.snapshot, s.simulating else { return "Not spoofing" }
         if !s.working { return "Not working" }
-        return entry.date.timeIntervalSince(s.updated) >= 900 ? "Not updating" : "Spoofing"
+        if entry.date.timeIntervalSince(s.updated) >= 900 { return "Not updating" }
+        return s.trip ?? "Spoofing"
     }
-    private var tint: Color { label == "Spoofing" ? .green : label == "Not spoofing" ? .gray : .red }
+    private var tint: Color {
+        if label == "Not spoofing" { return .gray }
+        return label == "Not working" || label == "Not updating" ? .red : .green
+    }
     private var place: String { entry.snapshot?.simulating == true ? entry.snapshot?.place ?? "" : "" }
+    private var arrival: Date? { tint == .green ? entry.snapshot?.arrival : nil }
+    private var icon: String { entry.snapshot?.trip == "Driving" ? "car.fill" : "location.fill" }
 
     var body: some View {
         content.containerBackground(for: .widget) { Color(white: 0.07) }
@@ -57,21 +63,25 @@ struct StatusView: View {
     @ViewBuilder private var content: some View {
         switch family {
         case .accessoryCircular:
-            Image(systemName: label == "Spoofing" ? "location.fill" : "location.slash")
+            Image(systemName: tint == .green ? icon : "location.slash")
         case .accessoryInline:
-            Label(label, systemImage: "location.fill")
+            Label(label, systemImage: icon)
         case .accessoryRectangular:
             VStack(alignment: .leading) {
-                Label(label, systemImage: "location.fill").font(.caption.bold())
-                Text(place).font(.caption2).lineLimit(2)
+                Label(label, systemImage: icon).font(.caption.bold())
+                if let arrival { Text("Arrive \(arrival, style: .time)").font(.caption2) }
+                Text(place).font(.caption2).lineLimit(1)
             }
         default:
             ZStack(alignment: .bottomLeading) {
                 if entry.snapshot?.simulating == true { MapPicture(name: "map.jpg") }
                 VStack(alignment: .leading, spacing: 2) {
-                    Label(label, systemImage: "location.fill").font(.caption.bold()).foregroundStyle(tint)
+                    Label(label, systemImage: icon).font(.caption.bold()).foregroundStyle(tint)
+                    if let arrival {
+                        Text("Arrive \(arrival, style: .time)").font(.caption.bold()).foregroundStyle(.white)
+                    }
                     if !place.isEmpty {
-                        Text(place).font(.caption2).foregroundStyle(.white).lineLimit(3)
+                        Text(place).font(.caption2).foregroundStyle(.white).lineLimit(2)
                     }
                 }
                 .padding(8)
@@ -96,11 +106,19 @@ struct SpoofActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SpoofAttributes.self) { context in
             let ok = context.state.working && !context.isStale
+            let title = ok ? context.state.trip ?? "Spoofing" : "Spoofing not working"
             VStack(alignment: .leading, spacing: 4) {
-                Label(ok ? "Spoofing" : "Spoofing not working", systemImage: ok ? "location.fill" : "location.slash")
-                    .font(.caption.bold()).foregroundStyle(ok ? .green : .red)
+                HStack {
+                    Label(title, systemImage: context.state.trip == "Driving" ? "car.fill" : "location.fill")
+                        .foregroundStyle(ok ? .green : .red)
+                    Spacer()
+                    if ok, let arrival = context.state.arrival {
+                        Text("ETA \(arrival, style: .time)")
+                    }
+                }
+                .font(.caption.bold())
                 Text(context.state.place).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
-                MapPicture(name: "activity.jpg").frame(height: 90)
+                MapPicture(name: "activity.jpg").frame(height: 80)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
             }
             .padding(10)
@@ -108,17 +126,23 @@ struct SpoofActivity: Widget {
             .activityBackgroundTint(.black)
         } dynamicIsland: { context in
             let ok = context.state.working && !context.isStale
+            let title = ok ? context.state.trip ?? "Spoofing" : "Spoofing not working"
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack {
-                        Text(ok ? "Spoofing" : "Spoofing not working").foregroundStyle(ok ? .green : .red)
-                        Text(context.state.place).lineLimit(2)
+                        Text(title).foregroundStyle(ok ? .green : .red)
+                        if ok, let arrival = context.state.arrival { Text("ETA \(arrival, style: .time)") }
+                        Text(context.state.place).lineLimit(1)
                     }
                 }
             } compactLeading: {
-                Image(systemName: "location.fill")
+                Image(systemName: context.state.trip == "Driving" ? "car.fill" : "location.fill")
             } compactTrailing: {
-                Text(ok ? "On" : "Off").foregroundStyle(ok ? .green : .red)
+                if ok, let arrival = context.state.arrival {
+                    Text(arrival, style: .time).font(.caption2)
+                } else {
+                    Text(ok ? "On" : "Off").foregroundStyle(ok ? .green : .red)
+                }
             } minimal: {
                 Image(systemName: ok ? "location.fill" : "location.slash")
             }
