@@ -1,6 +1,7 @@
 import CoreLocation
 import SwiftData
 import SwiftUI
+import WayfareCore
 
 @main
 struct WayfareApp: App {
@@ -42,6 +43,12 @@ struct RootView: View {
         MainMapView()
             .task {
                 model.modelContext = context
+                SpoofMonitor.shared.trip = { [weak model] in
+                    guard let runner = model?.runner, runner.isRunning, let state = runner.state else { return nil }
+                    let title = runner.isPaused ? "Paused" : runner.mode == .drive ? "Driving" : "On a trip"
+                    let arrival = runner.isPaused ? nil : Date().addingTimeInterval(state.eta)
+                    return SpoofTrip(title: title, arrival: arrival, route: runner.routeParts.remaining)
+                }
                 if !model.isDemo, model.connection.keeper.authorization == .notDetermined {
                     model.connection.keeper.requestAuthorization()
                 }
