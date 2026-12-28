@@ -36,6 +36,7 @@ final class AppModel {
     var cameraPosition: MapCameraPosition = .automatic
     var simulatedPosition: Coordinate?
     var selectedPin: PinSelection?
+    var isPlanning = false
     var askStart = false
     var activeSheet: ActiveSheet?
     var sheetDetent: PresentationDetent = .height(120)
@@ -148,32 +149,49 @@ final class AppModel {
 
     func beginPlanning(to destination: RouteStop) {
         planner.reset()
-        // Start from the current simulated position; without one the user picks a start on the map.
-        planner.start = simulatedPosition.map { RouteStop(name: "Current simulated location", coordinate: $0) }
         planner.destination = destination
         selectedPin = nil
         isPlanning = true
         sheetDetent = .medium
-        if planner.canRoute { Task { await planner.calculate() } }
-        if planner.start == nil, !isDemo { useMyLocationAsStart() }
-    }
-
-    /// Fills the trip start with where the iPhone is. Only used when nothing is being simulated.
-    private func useMyLocationAsStart() {
         Task {
-            guard let here = (try? await firstLocation()) ?? nil, isPlanning, planner.start == nil, simulatedPosition == nil else { return }
-            planner.start = RouteStop(name: "My location", coordinate: Coordinate(here.coordinate))
-            planner.invalidate()
-            if planner.canRoute { await planner.calculate() }
+            try? await Task.sleep(for: .milliseconds(500))
+            if isPlanning, planner.start == nil { askStart = true }
         }
     }
 
-    private func firstLocation() async throws -> CLLocation? {
-        for try await update in CLLocationUpdate.liveUpdates() {
-            if let location = update.location { return location }
-            if update.authorizationDenied { break }
+    /// Starts the trip from the spot you're currently spoofing.
+    func useSpoofedStart() {
+        guard let position = simulatedPosition else { return }
+        setStart(RouteStop(name: "Current spoofed location", coordinate: position))
+    }
+
+    /// iOS only reports your real location once spoofing is stopped.
+    func useRealStart() {
+        if isSimulating { stopEverything() }
+        Task {
+            do {
+                for try await update in CLLocationUpdate.liveUpdates() {
+                    guard isPlanning, planner.start == nil else { return }
+                    if update.authorizationDenied {
+                        alertMessage = "Allow location for wayfare in Settings, or place a pin."
+                        return
+                    }
+                    guard let here = update.location,
+                          here.sourceInformation?.isSimulatedBySoftware != true else { continue }
+                    setStart(RouteStop(name: "My location", coordinate: Coordinate(here.coordinate)))
+                    focus(Coordinate(here.coordinate))
+                    return
+                }
+            } catch {
+                alertMessage = "Couldn't get your location. Touch and hold the map to set a start."
+            }
         }
-        return nil
+    }
+
+    private func setStart(_ stop: RouteStop) {
+        planner.start = stop
+        planner.invalidate()
+        if planner.canRoute { Task { await planner.calculate() } }
     }
 
     /// A long-press while planning fills the start, then the destination, then adds waypoints.
