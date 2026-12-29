@@ -207,12 +207,15 @@ struct MapControlCluster: View {
                 .glassEffect(.regular.interactive(), in: .circle)
                 .accessibilityLabel("Map style")
 
-                GlassIconButton(systemImage: "location.viewfinder", label: "Center on simulated location") {
-                    if let pos = model.simulatedPosition ?? model.selectedPin?.coordinate {
-                        model.focus(pos)
+                GlassIconButton(systemImage: "location.fill", label: "My location") {
+                    if let pos = model.simulatedPosition {
+                        model.focus(pos, span: 0.005)
+                    } else {
+                        withAnimation(.smooth) {
+                            model.cameraPosition = .userLocation(fallback: .automatic)
+                        }
                     }
                 }
-                .disabled(model.simulatedPosition == nil && model.selectedPin == nil)
 
                 GlassIconButton(systemImage: "books.vertical", label: "Library") {
                     model.activeSheet = .library
