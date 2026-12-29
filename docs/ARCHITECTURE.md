@@ -69,6 +69,6 @@ While simulating, the last coordinate is re-sent every 4 s if nothing else was s
 `WayfareCore` is pure Foundation and is tested on CI with `swift test`:
 - `RouteDensifier` resamples the route to 2–5 m points, with cumulative distance, a window-smoothed bearing, and the circumradius over ±8 m.
 - `MotionSimulator` is deterministic given its seed. Cruise speed varies through an OU process (±8 % walking, ±12 % driving). Acceleration and braking are limited per mode. Curve caps follow `v = sqrt(a_lat · r)`, with a backward pass so the vehicle brakes ahead of curves. Natural stops are seeded. The lateral offset is rate-limited to 10 % of speed. The trip ends exactly at the destination. Match-ETA bisects the cruise speed against an offline run.
-- `SimulationEngine` (actor) ticks at 1 Hz on `ContinuousClock`. A tick never advances more than 1.5 s, and the engine publishes an `AsyncStream<TripState>`.
+- `SimulationEngine` (actor) ticks at 4 Hz (250 ms) on `ContinuousClock`. A tick never advances more than 1.5 s, and the engine publishes an `AsyncStream<TripState>`.
 - `IdleDrift` is a correlated 1–4 m wander while holding or paused.
 - `CoordinateParser` handles decimal, hemispheres, DMS/DM, `geo:`, Apple Maps links and Google Maps links. `GPX` parses and exports.

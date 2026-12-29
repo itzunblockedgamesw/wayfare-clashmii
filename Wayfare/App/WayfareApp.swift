@@ -11,7 +11,7 @@ struct WayfareApp: App {
     init() {
         let demo = ProcessInfo.processInfo.arguments.contains("-demo")
         _model = State(initialValue: AppModel(demo: demo))
-        let schema = Schema([SavedPlace.self, SavedRoute.self, RecentLocation.self])
+        let schema = Schema([SavedPlace.self, SavedRoute.self, RecentLocation.self, TripHistory.self])
         if let c = try? ModelContainer(for: schema) {
             container = c
         } else if let c = try? ModelContainer(for: schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true)) {

@@ -32,11 +32,13 @@ enum DDIManager {
     enum DDIError: LocalizedError {
         case badStatus(Int, String)
         case missingFile(String)
+        case invalidFile(String)
 
         var errorDescription: String? {
             switch self {
             case .badStatus(let code, let name): "Downloading \(name) failed (HTTP \(code)). Check your internet connection and try again."
             case .missingFile(let name): "\(name) is missing from the disk image cache. Tap Download again."
+            case .invalidFile(let name): "\(name) downloaded but failed validation. Delete the cached disk image and retry."
             }
         }
     }
@@ -48,7 +50,7 @@ enum DDIManager {
     }
 
     static func filesReady(_ method: Method = .current) -> Bool {
-        method.fileNames.allSatisfy { FileManager.default.fileExists(atPath: directory(method).appendingPathComponent($0).path) }
+        method.fileNames.allSatisfy { isUsable(directory(method).appendingPathComponent($0), named: $0) }
     }
 
     static func fileURL(_ name: String, method: Method = .current) -> URL {
@@ -66,10 +68,11 @@ enum DDIManager {
         let names = method.fileNames
         for (index, name) in names.enumerated() {
             let dest = dir.appendingPathComponent(name)
-            if FileManager.default.fileExists(atPath: dest.path) {
+            if isUsable(dest, named: name) {
                 progress(Double(index + 1) / Double(names.count), name)
                 continue
             }
+            try? FileManager.default.removeItem(at: dest)
             guard let url = URL(string: "\(sourceBase)/\(method.remoteFolder)/\(name)") else { throw DDIError.missingFile(name) }
             Log.ddi.info("Downloading \(url.absoluteString)")
             let delegate = DownloadProgress { fraction in
@@ -80,10 +83,38 @@ enum DDIManager {
                 try? FileManager.default.removeItem(at: tmp)
                 throw DDIError.badStatus(http.statusCode, name)
             }
-            try? FileManager.default.removeItem(at: dest)
-            try FileManager.default.moveItem(at: tmp, to: dest)
+            guard isUsable(tmp, named: name) else {
+                try? FileManager.default.removeItem(at: tmp)
+                throw DDIError.invalidFile(name)
+            }
+            // The destination is only replaced after the temporary download has passed validation.
+            let staged = dir.appendingPathComponent(".\(name).staged")
+            try? FileManager.default.removeItem(at: staged)
+            try FileManager.default.moveItem(at: tmp, to: staged)
+            try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: staged.path)
+            if FileManager.default.fileExists(atPath: dest.path) {
+                _ = try FileManager.default.replaceItemAt(dest, withItemAt: staged)
+            } else {
+                try FileManager.default.moveItem(at: staged, to: dest)
+            }
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            var cachedURL = dest
+            try? cachedURL.setResourceValues(values)
             progress(Double(index + 1) / Double(names.count), name)
         }
+    }
+
+    /// Rejects empty/truncated cache entries. The manifest is parsed as a property list;
+    /// binary image and trust files must at least be non-empty before they are mounted.
+    private static func isUsable(_ url: URL, named name: String) -> Bool {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attributes[.size] as? NSNumber, size.intValue > 0 else { return false }
+        if name == "BuildManifest.plist" {
+            guard let data = try? Data(contentsOf: url),
+                  (try? PropertyListSerialization.propertyList(from: data, format: nil)) != nil else { return false }
+        }
+        return true
     }
 }
 

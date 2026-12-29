@@ -15,7 +15,7 @@ struct PinSelection: Equatable, Identifiable {
 }
 
 enum ActiveSheet: String, Identifiable {
-    case connection, library, settings, onboarding
+    case connection, library, settings, onboarding, joystick
     var id: String { rawValue }
 }
 
@@ -30,6 +30,7 @@ final class AppModel {
     let connection: ConnectionManager
     let planner = TripPlanner()
     let runner = TripRunner()
+    let joystick = JoystickController()
     let search = SearchModel()
     let isDemo: Bool
 
@@ -51,6 +52,7 @@ final class AppModel {
 
     @ObservationIgnored private var driftTask: Task<Void, Never>?
     @ObservationIgnored private var driftState: IdleDrift?
+    @ObservationIgnored private var savedTripID: UUID?
     @ObservationIgnored var modelContext: ModelContext?
 
     init(demo: Bool) {
@@ -59,12 +61,18 @@ final class AppModel {
         self.settings = settings
         connection = ConnectionManager(backend: BackendFactory.make(demo: demo), demo: demo)
         connection.settings = { [unowned settings] in (settings.extraKeepAlive, settings.showLocationIndicator, settings.portOverride) }
+        joystick.onPosition = { [weak self] c in
+            guard let self else { return }
+            self.simulatedPosition = c
+            Task { await self.connection.send(c) }
+        }
         runner.onPosition = { [weak self] c in
             guard let self else { return }
             self.simulatedPosition = c
             Task { await self.connection.send(c) }
         }
         runner.onFinish = { [weak self] c in
+            self?.saveTripHistoryIfPossible()
             self?.holdPosition(at: c)
         }
     }
@@ -106,7 +114,9 @@ final class AppModel {
     // MARK: Teleport and hold
 
     func teleport(to coordinate: Coordinate, name: String) {
+        saveTripHistoryIfPossible()
         runner.stop()
+        joystick.stop()
         isPlanning = false
         teleportCount += 1
         simulatedPosition = coordinate
@@ -137,10 +147,12 @@ final class AppModel {
 
     func stopEverything() {
         stopCount += 1
+        saveTripHistoryIfPossible()
         driftTask?.cancel()
         driftTask = nil
         driftState = nil
         runner.stop()
+        joystick.stop()
         simulatedPosition = nil
         Task { await connection.stopSimulation() }
     }
@@ -211,6 +223,7 @@ final class AppModel {
 
     func startTrip() {
         guard let option = planner.selectedOption else { return }
+        joystick.stop()
         driftTask?.cancel()
         driftTask = nil
         tripStartCount += 1
@@ -220,16 +233,55 @@ final class AppModel {
             RecentLocation.record(name: dest.name, coordinate: dest.coordinate, in: modelContext)
         }
         runner.start(option: option, mode: planner.mode, speedKmh: planner.speedKmh, style: settings.speedStyle,
-                     naturalStops: settings.naturalStops, loop: planner.loop, idleDrift: settings.idleDrift, title: title)
+                     naturalStops: settings.naturalStops, loop: planner.loop, repeatCount: planner.repeatCount, idleDrift: settings.idleDrift, title: title)
         sheetDetent = .height(220)
         if let first = option.coordinates.first { focus(first, span: 0.02) }
     }
 
     func endTrip() {
         let last = runner.state?.position ?? simulatedPosition
+        saveTripHistoryIfPossible()
         runner.stop()
         if let last { holdPosition(at: last) }
         sheetDetent = .height(120)
+    }
+
+    // MARK: Manual movement
+
+    func beginJoystick() {
+        guard let start = simulatedPosition ?? selectedPin?.coordinate else {
+            alertMessage = "Choose a starting location on the map before opening manual movement."
+            return
+        }
+        saveTripHistoryIfPossible()
+        runner.stop()
+        driftTask?.cancel()
+        driftTask = nil
+        joystick.start(at: start)
+        activeSheet = .joystick
+        Task { await connection.send(start) }
+    }
+
+    func stopJoystick() {
+        let last = joystick.position ?? simulatedPosition
+        joystick.stop()
+        if let last { holdPosition(at: last) }
+    }
+
+    private func saveTripHistoryIfPossible() {
+        guard let context = modelContext, let state = runner.state, savedTripID != runner.tripID else { return }
+        let points = runner.route
+        guard points.count >= 2 else { return }
+        let totalDistance = state.traveledDistance + Double(state.lap) * state.totalDistance
+        context.insert(TripHistory(name: runner.title.isEmpty ? "Trip" : runner.title,
+                                   mode: runner.mode, distance: totalDistance,
+                                   duration: state.elapsed, coordinates: points))
+        do {
+            try context.save()
+            savedTripID = runner.tripID
+        } catch {
+            Log.app.error("Could not save trip history: \(error.localizedDescription)")
+        }
     }
 
     // MARK: URLs

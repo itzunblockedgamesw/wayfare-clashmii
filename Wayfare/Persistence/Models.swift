@@ -30,18 +30,24 @@ final class SavedRoute {
     /// JSON-encoded `[RouteStop]` (start, waypoints, destination).
     var stopsData: Data
     var distance: Double
+    var coordinatesData: Data?
 
-    init(name: String, mode: TravelMode, stops: [RouteStop], distance: Double) {
+    init(name: String, mode: TravelMode, stops: [RouteStop], distance: Double, coordinates: [Coordinate] = []) {
         id = UUID()
         self.name = name
         modeRaw = mode.rawValue
         createdAt = Date()
         stopsData = (try? JSONEncoder().encode(stops)) ?? Data()
         self.distance = distance
+        coordinatesData = (try? JSONEncoder().encode(coordinates)) ?? Data()
     }
 
     var mode: TravelMode { TravelMode(rawValue: modeRaw) ?? .walk }
     var stops: [RouteStop] { (try? JSONDecoder().decode([RouteStop].self, from: stopsData)) ?? [] }
+    var coordinates: [Coordinate] {
+        guard let coordinatesData else { return [] }
+        return (try? JSONDecoder().decode([Coordinate].self, from: coordinatesData)) ?? []
+    }
 }
 
 @Model
@@ -85,4 +91,32 @@ struct RouteStop: Codable, Hashable, Identifiable, Sendable {
     var id = UUID()
     var name: String
     var coordinate: Coordinate
+}
+
+/// A completed route playback saved locally for later review and GPX export.
+@Model
+final class TripHistory {
+    var id: UUID
+    var name: String
+    var modeRaw: String
+    var completedAt: Date
+    var distance: Double
+    var duration: Double
+    var coordinatesData: Data?
+
+    init(name: String, mode: TravelMode, distance: Double, duration: Double, coordinates: [Coordinate]) {
+        id = UUID()
+        self.name = name
+        modeRaw = mode.rawValue
+        completedAt = Date()
+        self.distance = distance
+        self.duration = duration
+        coordinatesData = (try? JSONEncoder().encode(coordinates)) ?? Data()
+    }
+
+    var mode: TravelMode { TravelMode(rawValue: modeRaw) ?? .walk }
+    var coordinates: [Coordinate] {
+        guard let coordinatesData else { return [] }
+        return (try? JSONDecoder().decode([Coordinate].self, from: coordinatesData)) ?? []
+    }
 }

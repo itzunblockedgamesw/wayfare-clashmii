@@ -31,6 +31,7 @@ struct BottomSheet: View {
                 case .library: LibraryView()
                 case .settings: SettingsView()
                 case .onboarding: OnboardingView().interactiveDismissDisabled()
+                case .joystick: JoystickView()
                 }
             }
             .modelAlerts(enabled: true)
@@ -111,9 +112,14 @@ struct IdleSheetView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button {
-                model.activeSheet = .settings
-            } label: {
+            Button { model.beginJoystick() } label: {
+                Image(systemName: "gamecontroller.fill")
+                    .font(.title3)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.glass)
+            .accessibilityLabel("Manual movement")
+            Button { model.activeSheet = .settings } label: {
                 Image(systemName: "gearshape")
                     .font(.title3)
                     .frame(width: 44, height: 44)

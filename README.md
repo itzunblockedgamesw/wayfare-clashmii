@@ -29,9 +29,12 @@ You can teleport anywhere, or take realistic simulated walks, runs, rides and dr
 
 ## Using it
 - **Teleport:** touch and hold the map, then tap **Teleport**. You can also search for a place, or paste coordinates or an Apple Maps or Google Maps link. Short links from the Share button work too; wayfare asks Google or Apple where they lead.
-- **Trips:** tap **Start trip** on a place. Pick Walk, Run, Cycle, Drive or Custom, a speed, a speed style (Steady, Natural or Match Apple Maps ETA) and a route. Touch and hold the map to add up to 5 stops.
+- **Trips:** tap **Start trip** on a place. Pick Walk, Run, Cycle, Drive or Custom, a speed, a speed style (Steady, Natural or Match Apple Maps ETA) and a route. Touch and hold the map to add up to 5 stops. Looping trips can be set to a finite number of round trips.
+- **Manual movement:** select a starting pin or teleport first, then open the game-controller button on the main sheet. Drag the joystick to change heading and speed.
+- **GPX:** import a `.gpx` file from the route planner, or export the selected route. Saved routes preserve their imported track geometry.
+- **Trip history:** ending a route playback saves its route, distance and elapsed time locally in Library › History, where it can be exported as GPX.
 - **Stop** (red, top-left) always returns the iPhone to its real location.
-- Keep wayfare running. If iOS ends it, the tunnel and the simulation end too. wayfare uses background location while simulating; turn on *Extra keep-alive* in Settings for more resilience.
+- Keep wayfare running. If iOS ends it, the tunnel and the simulation end too. wayfare uses background location while simulating; turn on *Extra keep-alive* in Settings for more resilience. Network-path changes now trigger a reconnect attempt when a simulation has already lost its connection, but iOS background execution and VPN behavior still limit what any app can guarantee.
 
 ## Troubleshooting
 | Symptom | What to do |
@@ -47,7 +50,7 @@ You can teleport anywhere, or take realistic simulated walks, runs, rides and dr
 | **Simulation stops in the background** | Allow location *Always*, turn on *Extra keep-alive*, and don't swipe wayfare away. |
 | **Works on Wi-Fi, not on mobile data** | This is a known limit of the WireGuard loopback. Use Wi-Fi. |
 
-The connection pill shows each stage. *Copy diagnostics* there includes recent logs.
+The connection pill shows each stage. *Copy diagnostics* there includes recent logs. The DDI cache now rejects empty files and malformed manifests and stages validated downloads before replacing cached files; this is structural validation, not a cryptographic signature check.
 
 ## Download
 - **Every push:** GitHub › Actions › *Build* › latest run › artifact **wayfare.ipa** (unsigned; your sideloading tool signs it).

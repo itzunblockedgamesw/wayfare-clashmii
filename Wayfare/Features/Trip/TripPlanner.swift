@@ -35,6 +35,7 @@ final class TripPlanner {
     }
     var speedKmh: Double = TravelMode.walk.defaultSpeedKmh
     var loop = false
+    var repeatCount = 1
     private(set) var options: [RouteOption] = []
     var selectedOptionID: UUID?
     private(set) var isRouting = false
@@ -56,6 +57,7 @@ final class TripPlanner {
         start = nil
         waypoints = []
         destination = nil
+        repeatCount = 1
         errorMessage = nil
         invalidate()
     }
@@ -72,6 +74,35 @@ final class TripPlanner {
         guard waypoints.count < Self.maxWaypoints else { return }
         waypoints.append(stop)
         invalidate()
+    }
+
+    /// Loads a GPX polyline as a ready-to-run route without asking MapKit to reroute it.
+    func importGPX(_ document: GPXDocument) {
+        let coordinates = document.path.filter(\.isValid)
+        guard coordinates.count >= 2 else {
+            errorMessage = "The GPX file needs at least two valid route points."
+            return
+        }
+        requestID += 1
+        isRouting = false
+        let routeName = document.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = (routeName?.isEmpty == false ? routeName! : "Imported GPX")
+        start = RouteStop(name: "GPX start", coordinate: coordinates[0])
+        destination = RouteStop(name: "GPX destination", coordinate: coordinates[coordinates.count - 1])
+        if coordinates.count > 2 {
+            let count = min(Self.maxWaypoints, coordinates.count - 2)
+            waypoints = (1...count).map { index in
+                let sourceIndex = Int((Double(index) * Double(coordinates.count - 1) / Double(count + 1)).rounded())
+                return RouteStop(name: "GPX waypoint \(index)", coordinate: coordinates[sourceIndex])
+            }
+        } else {
+            waypoints = []
+        }
+        let distance = Geodesy.length(of: coordinates)
+        let imported = RouteOption(title: title, coordinates: coordinates, instructions: [], distance: distance, appleETA: nil, isStraightLine: false)
+        options = [imported]
+        selectedOptionID = imported.id
+        errorMessage = nil
     }
 
     /// Simulated duration estimate for an option, in seconds, honoring the speed style.

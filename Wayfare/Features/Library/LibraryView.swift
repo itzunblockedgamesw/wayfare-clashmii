@@ -1,5 +1,6 @@
 import SwiftData
 import SwiftUI
+import UniformTypeIdentifiers
 import WayfareCore
 
 struct LibraryView: View {
@@ -9,10 +10,13 @@ struct LibraryView: View {
     @Query(sort: \SavedPlace.createdAt, order: .reverse) private var places: [SavedPlace]
     @Query(sort: \SavedRoute.createdAt, order: .reverse) private var routes: [SavedRoute]
     @Query(sort: \RecentLocation.usedAt, order: .reverse) private var recents: [RecentLocation]
+    @Query(sort: \TripHistory.completedAt, order: .reverse) private var history: [TripHistory]
     @State private var tab = 0
     @State private var renamingPlace: SavedPlace?
     @State private var renamingRoute: SavedRoute?
     @State private var routeName = ""
+    @State private var showHistoryExporter = false
+    @State private var historyExport = GPXTransferFile(data: Data())
 
     var body: some View {
         NavigationStack {
@@ -70,7 +74,7 @@ struct LibraryView: View {
                         offsets.map { routes[$0] }.forEach(context.delete)
                         try? context.save()
                     }
-                default:
+                case 2:
                     if recents.isEmpty {
                         empty("clock", "No recent locations", "Places you teleport to or travel to show up here.")
                     }
@@ -81,6 +85,38 @@ struct LibraryView: View {
                         offsets.map { recents[$0] }.forEach(context.delete)
                         try? context.save()
                     }
+                default:
+                    if history.isEmpty {
+                        empty("clock.arrow.circlepath", "No trip history", "Completed trips will appear here.")
+                    }
+                    ForEach(history) { trip in
+                        HStack(spacing: 12) {
+                            Image(systemName: trip.mode.symbolName).frame(width: 28).foregroundStyle(.tint)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(trip.name).lineLimit(1)
+                                Text("\(model.settings.units.formatDistance(trip.distance)) · \(DurationText.short(trip.duration)) · \(trip.completedAt.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button {
+                                historyExport = GPXTransferFile(data: GPX.export(name: trip.name, points: trip.coordinates))
+                                showHistoryExporter = true
+                            } label: { Image(systemName: "square.and.arrow.up") }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Export \(trip.name) as GPX")
+                        }
+                        .contextMenu {
+                            Button("Export GPX", systemImage: "square.and.arrow.up") {
+                                historyExport = GPXTransferFile(data: GPX.export(name: trip.name, points: trip.coordinates))
+                                showHistoryExporter = true
+                            }
+                            Button("Delete", systemImage: "trash", role: .destructive) { context.delete(trip); try? context.save() }
+                        }
+                    }
+                    .onDelete { offsets in
+                        offsets.map { history[$0] }.forEach(context.delete)
+                        try? context.save()
+                    }
                 }
             }
             .safeAreaInset(edge: .top) {
@@ -88,6 +124,7 @@ struct LibraryView: View {
                     Text("Places").tag(0)
                     Text("Routes").tag(1)
                     Text("Recents").tag(2)
+                    Text("History").tag(3)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
@@ -102,6 +139,9 @@ struct LibraryView: View {
             }
             .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.inline)
+            .fileExporter(isPresented: $showHistoryExporter, document: historyExport, contentType: UTType(filenameExtension: "gpx") ?? .xml, defaultFilename: "wayfare-trip.gpx") { result in
+                if case .failure(let error) = result { model.alertMessage = "Could not export GPX: \(error.localizedDescription)" }
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .topBarLeading) { EditButton() }
@@ -154,6 +194,12 @@ struct LibraryView: View {
         model.isPlanning = true
         model.sheetDetent = .medium
         if let first = stops.first { model.focus(first.coordinate, span: 0.05) }
-        Task { await planner.calculate() }
+        if route.coordinates.count >= 2 {
+            let document = GPXDocument(name: route.name, waypoints: [],
+                                       trackPoints: route.coordinates.map { GPXPoint(coordinate: $0, elevation: nil, time: nil, name: nil) })
+            planner.importGPX(document)
+        } else {
+            Task { await planner.calculate() }
+        }
     }
 }

@@ -12,6 +12,7 @@ final class TripRunner {
     private(set) var isPaused = false
     private(set) var mode: TravelMode = .walk
     private(set) var title = ""
+    private(set) var tripID = UUID()
     var multiplier: Double = 1 {
         didSet { if let engine { let m = multiplier; Task { await engine.setSpeedMultiplier(m) } } }
     }
@@ -36,16 +37,19 @@ final class TripRunner {
         return state.isReturning ? (tail, head) : (head, tail)
     }
 
-    func start(option: RouteOption, mode: TravelMode, speedKmh: Double, style: SpeedStyle, naturalStops: Bool, loop: Bool, idleDrift: Bool, title: String) {
+    func start(option: RouteOption, mode: TravelMode, speedKmh: Double, style: SpeedStyle, naturalStops: Bool, loop: Bool, repeatCount: Int = 1, idleDrift: Bool, title: String) {
         stop(clear: false)
         var profile = MotionProfile(mode: mode, cruiseSpeedKmh: speedKmh)
         if mode == .custom { profile = MotionProfile(mode: .custom, cruiseSpeedKmh: speedKmh) }
+        let isClosedRoute = option.coordinates.count > 1 && Geodesy.distance(option.coordinates[0], option.coordinates[option.coordinates.count - 1]) < 1
+        let lapLimit = loop ? max(1, repeatCount) * (isClosedRoute ? 1 : 2) : nil
         let plan = TripPlan(coordinates: option.coordinates, instructions: option.instructions, profile: profile,
                             style: option.appleETA == nil && style == .matchETA ? .natural : style,
-                            naturalStops: naturalStops, loop: loop, targetDuration: option.appleETA)
+                            naturalStops: naturalStops, loop: loop, maxLaps: lapLimit, targetDuration: option.appleETA)
         let seed = UInt64.random(in: 1...UInt64.max)
         self.mode = mode
         self.title = title
+        tripID = UUID()
         route = option.coordinates
         isRunning = true
         isPaused = false

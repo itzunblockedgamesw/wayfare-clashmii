@@ -179,6 +179,29 @@ final class MotionTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(sim.lap, 1)
     }
 
+    func testFiniteOpenLoopCompletesRequestedRoundTrips() {
+        var p = plan(.drive, stops: false)
+        p.loop = true
+        p.maxLaps = 2 // outbound plus return
+        var sim = MotionSimulator(plan: p, seed: 12)
+        run(&sim) { _, _ in }
+        XCTAssertTrue(sim.isFinished)
+        XCTAssertEqual(sim.lap, 2)
+        XCTAssertLessThan(Geodesy.distance(sim.state().position, p.coordinates[0]), 1)
+    }
+
+    func testFiniteClosedLoopCompletesRequestedCircuits() {
+        var p = plan(.cycle, stops: false)
+        p.coordinates.append(p.coordinates[0])
+        p.loop = true
+        p.maxLaps = 2
+        var sim = MotionSimulator(plan: p, seed: 13)
+        run(&sim) { _, _ in }
+        XCTAssertTrue(sim.isFinished)
+        XCTAssertEqual(sim.lap, 2)
+        XCTAssertLessThan(Geodesy.distance(sim.state().position, p.coordinates[0]), 1)
+    }
+
     func testReturnLapOfOpenLoopIsMarkedAndHasNoInstructions() {
         var p = plan(.drive, stops: false)
         p.loop = true

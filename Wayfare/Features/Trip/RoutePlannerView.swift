@@ -1,10 +1,14 @@
 import SwiftData
 import SwiftUI
+import UniformTypeIdentifiers
 import WayfareCore
 
 struct RoutePlannerView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.modelContext) private var context
+    @State private var showGPXImporter = false
+    @State private var showGPXExporter = false
+    @State private var gpxExport = GPXTransferFile(data: Data())
 
     var body: some View {
         @Bindable var planner = model.planner
@@ -14,6 +18,15 @@ struct RoutePlannerView: View {
                 HStack {
                     Text("Plan a trip").font(.title2.bold())
                     Spacer()
+                    Menu {
+                        Button("Import GPX…", systemImage: "square.and.arrow.down") { showGPXImporter = true }
+                        Button("Export selected route…", systemImage: "square.and.arrow.up") {
+                            guard let option = planner.selectedOption else { return }
+                            gpxExport = GPXTransferFile(data: GPX.export(name: option.title, points: option.coordinates))
+                            showGPXExporter = true
+                        }
+                        .disabled(planner.selectedOption == nil)
+                    } label: { Image(systemName: "ellipsis.circle").font(.title3).frame(width: 40, height: 40) }
                     Button("Cancel") {
                         model.isPlanning = false
                         model.planner.reset()
@@ -51,7 +64,12 @@ struct RoutePlannerView: View {
                 }
                 .pickerStyle(.menu)
 
-                Toggle("Loop (keep going there and back)", isOn: $planner.loop)
+                Toggle("Loop (go there and back)", isOn: $planner.loop)
+                if planner.loop {
+                    Stepper("Round trips: \(planner.repeatCount)", value: $planner.repeatCount, in: 1...10)
+                    Text("Each round trip travels to the destination and returns to the start. Closed routes repeat as circuits.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
 
                 routeOptions(units: units)
 
@@ -68,7 +86,7 @@ struct RoutePlannerView: View {
 
                     Button {
                         guard let option = planner.selectedOption else { return }
-                        context.insert(SavedRoute(name: planner.destination?.name ?? "Route", mode: planner.mode, stops: planner.allStops, distance: option.distance))
+                        context.insert(SavedRoute(name: planner.destination?.name ?? option.title, mode: planner.mode, stops: planner.allStops, distance: option.distance, coordinates: option.coordinates))
                         try? context.save()
                     } label: {
                         Label("Save", systemImage: "square.and.arrow.down")
@@ -79,6 +97,24 @@ struct RoutePlannerView: View {
                 }
             }
             .padding(20)
+        }
+        .fileImporter(isPresented: $showGPXImporter, allowedContentTypes: [UTType(filenameExtension: "gpx") ?? .xml, .xml, .data]) { result in
+            switch result {
+            case .success(let url):
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let document = try GPX.parse(Data(contentsOf: url))
+                    planner.importGPX(document)
+                } catch {
+                    model.alertMessage = "Could not import GPX: \(error.localizedDescription)"
+                }
+            case .failure(let error):
+                model.alertMessage = "Could not open GPX file: \(error.localizedDescription)"
+            }
+        }
+        .fileExporter(isPresented: $showGPXExporter, document: gpxExport, contentType: UTType(filenameExtension: "gpx") ?? .xml, defaultFilename: "wayfare-route.gpx") { result in
+            if case .failure(let error) = result { model.alertMessage = "Could not export GPX: \(error.localizedDescription)" }
         }
     }
 
