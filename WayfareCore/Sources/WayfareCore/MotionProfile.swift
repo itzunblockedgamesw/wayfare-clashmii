@@ -116,7 +116,7 @@ public struct MotionProfile: Sendable, Hashable, Codable {
     /// Range of natural stop durations (seconds) and how stops are placed.
     var stopDurations: ClosedRange<Double> {
         switch mode {
-        case .drive, .custom: 5...45
+        case .drive, .custom: 10...60
         case .cycle: 4...20
         case .walk, .run: 3...15
         }
@@ -125,17 +125,19 @@ public struct MotionProfile: Sendable, Hashable, Codable {
     /// Probability that a maneuver point becomes a stop.
     var maneuverStopProbability: Double {
         switch mode {
-        case .drive, .custom: 0.30
+        case .drive, .custom: 0.45
         case .cycle: 0.20
         case .walk, .run: 0.10
         }
     }
 
-    /// Mean spacing in meters between spontaneous stops away from maneuvers (walkers pause occasionally).
+    /// Mean spacing in meters between stops away from maneuvers.
     var spontaneousStopSpacing: Double? {
         switch mode {
         case .walk: 700
         case .run: 1500
+        // Only at city speeds (under about 40 mph), so highway drives don't stop at random.
+        case .drive: cruiseSpeed < 18 ? 1200 : nil
         default: nil
         }
     }
