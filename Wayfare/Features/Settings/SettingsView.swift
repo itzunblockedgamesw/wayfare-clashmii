@@ -15,27 +15,44 @@ struct SettingsView: View {
                         Text("Miles").tag(UnitSystem.imperial)
                     }
                 }
+
                 Section {
                     Toggle("Idle drift", isOn: $settings.idleDrift)
                     Toggle("Natural stops", isOn: $settings.naturalStops)
                     Picker("Default speed style", selection: $settings.speedStyle) {
-                        ForEach(SpeedStyle.allCases) { Text($0.title).tag($0) }
+                        ForEach(SpeedStyle.allCases) {
+                            Text($0.title).tag($0)
+                        }
                     }
                 } header: {
                     Text("Motion")
                 } footer: {
                     Text("Idle drift moves a held position by 1 to 4 m, like real GPS. Natural stops add short pauses at turns and junctions.")
                 }
+
                 Section {
                     Toggle("Extra keep-alive", isOn: $settings.extraKeepAlive)
-                        .onChange(of: settings.extraKeepAlive) { model.connection.updateKeeperSettings() }
+                        .onChange(of: settings.extraKeepAlive) {
+                            model.connection.updateKeeperSettings()
+                        }
+
                     Toggle("Show in Dynamic Island", isOn: $settings.showLocationIndicator)
-                        .onChange(of: settings.showLocationIndicator) { model.connection.updateKeeperSettings() }
+                        .onChange(of: settings.showLocationIndicator) {
+                            model.connection.updateKeeperSettings()
+                        }
                 } header: {
                     Text("Background")
                 } footer: {
                     Text("Extra keep-alive plays silence while simulating so iOS is less likely to suspend wayfare. Uses a little more battery. Background location stays on either way while a simulation runs.\n\nTurn off Show in Dynamic Island to hide the location indicator while wayfare is in the background. iOS only allows this if location access is set to Always in Settings › Apps › wayfare › Location.")
                 }
+
+                // Life360 backend diagnostics
+                Section("Life360") {
+                    NavigationLink("Life360 Backend") {
+                        Life360DebugView()
+                    }
+                }
+
                 Section {
                     TextField("Automatic", text: $settings.portOverrideText)
                         .keyboardType(.numberPad)
@@ -44,6 +61,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("Leave empty to discover it automatically (falls back to 49152).")
                 }
+
                 Section("Help") {
                     Button("Show setup checklist") {
                         dismiss()
@@ -52,19 +70,34 @@ struct SettingsView: View {
                             model.activeSheet = .onboarding
                         }
                     }
+
                     NavigationLink("Logs") { LogsView() }
                     NavigationLink("Licenses") { LicensesView() }
-                    Button("Delete downloaded disk images", role: .destructive) { DDIManager.clearCache() }
+
+                    Button("Delete downloaded disk images", role: .destructive) {
+                        DDIManager.clearCache()
+                    }
                 }
+
                 Section {
-                    LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–")
-                    Link("Source code (AGPL-3.0)", destination: URL(string: "https://github.com/nethrice/wayfare") ?? URL(fileURLWithPath: "/"))
+                    LabeledContent(
+                        "Version",
+                        value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "–"
+                    )
+
+                    Link(
+                        "Source code (AGPL-3.0)",
+                        destination: URL(string: "https://github.com/nethrice/wayfare")
+                            ?? URL(fileURLWithPath: "/")
+                    )
                 }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
             }
         }
     }
@@ -76,8 +109,13 @@ struct LogsView: View {
     var body: some View {
         List {
             if lines.isEmpty {
-                MessageView(systemImage: "text.alignleft", title: "No log lines yet", message: "Logs appear here as wayfare connects and simulates.")
+                MessageView(
+                    systemImage: "text.alignleft",
+                    title: "No log lines yet",
+                    message: "Logs appear here as wayfare connects and simulates."
+                )
             }
+
             ForEach(Array(lines.enumerated().reversed()), id: \.offset) { _, line in
                 Text(line)
                     .font(.caption.monospaced())
@@ -87,10 +125,17 @@ struct LogsView: View {
         .navigationTitle("Logs (\(lines.count))")
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                ShareLink(item: LogStore.shared.text) { Image(systemName: "square.and.arrow.up") }
-                    .accessibilityLabel("Share logs")
-                Button { lines = LogStore.shared.snapshot() } label: { Image(systemName: "arrow.clockwise") }
-                    .accessibilityLabel("Refresh logs")
+                ShareLink(item: LogStore.shared.text) {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .accessibilityLabel("Share logs")
+
+                Button {
+                    lines = LogStore.shared.snapshot()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .accessibilityLabel("Refresh logs")
             }
         }
     }
@@ -112,9 +157,14 @@ struct LicensesView: View {
                 Section {
                     Text(text).font(.footnote)
                 } header: {
-                    HStack { Text(name); Spacer(); Text(license) }
+                    HStack {
+                        Text(name)
+                        Spacer()
+                        Text(license)
+                    }
                 }
             }
+
             Section("Full texts") {
                 Text("The complete license texts are in LICENSE and THIRD_PARTY_NOTICES.md in the source repository.")
                     .font(.footnote)
