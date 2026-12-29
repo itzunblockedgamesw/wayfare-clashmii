@@ -1,9 +1,9 @@
 import Foundation
 
-/// Runs a `MotionSimulator` in real time at 1 Hz on `ContinuousClock` and publishes `TripState`s.
+/// Runs a `MotionSimulator` in real time at 4 Hz on `ContinuousClock` and publishes `TripState`s.
 /// After a suspension the engine never jumps ahead: each tick advances at most `maxTickGap` seconds.
 public actor SimulationEngine {
-    public static let tickInterval: Duration = .seconds(1)
+    public static let tickInterval: Duration = .milliseconds(250)
     public static let maxTickGap: Double = 1.5
 
     private var simulator: MotionSimulator
